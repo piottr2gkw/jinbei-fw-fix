@@ -76,7 +76,7 @@ def hd_tests():
     orig = open(f"{SRC}/HD-601-V.40-20200103.bin", "rb").read()
     tbl = [struct.unpack_from("<H", orig, 0x24B8E - 0x10000 + 2 * i)[0] for i in range(81)]
     cave2, s2 = P.assemble_thumb(P.HD_ASM2, P.HD_CAVE2_ADDR)
-    hd_asm = f".equ HD_CAVE2_EXT_T05, 0x{s2['hd_ext_t05']:x}\n.equ HD_CAVE2_T05_DIGITS, 0x{s2['hd_t05_digits']+1:x}\n" + P.HD_ASM
+    hd_asm = f".equ HD_CAVE2_EXT_T05, 0x{s2['hd_ext_t05']:x}\n.equ HD_CAVE2_T05_DIGITS, 0x{s2['hd_t05_digits']+1:x}\n.equ HD_CAVE2_EE_SAVE_CFG, 0x{s2['hd_ee_save_cfg']+1:x}\n" + P.HD_ASM
     cave, s1 = P.assemble_thumb(hd_asm, P.HD_CAVE_ADDR)
     ext = [struct.unpack_from("<H", cave2, s2["hd_ext_t05"] - P.HD_CAVE2_ADDR + 2 * i)[0] for i in range(10)]
     bad = 0
@@ -129,7 +129,8 @@ def msn_tests():
     mu = mk(path)
     orig = open(f"{SRC}/MSNIII/MSNIII400_v41_20200102Jinbei.bin", "rb").read()
     tbl = [struct.unpack_from("<H", orig, 0x32448 - 0x10000 + 2 * i)[0] for i in range(81)]
-    cave2, s2 = P.assemble_thumb(P.MSN_ASM2, P.MSN_CAVE2_ADDR)
+    cave4, s4 = P.assemble_thumb(P.MSN_ASM4, P.MSN_CAVE4_ADDR)
+    cave2, s2 = P.assemble_thumb(f".equ MSN_CAVE4_EE_SAVE_CFG, 0x{s4['msn_ee_save_cfg']+1:x}\n" + P.MSN_ASM2, P.MSN_CAVE2_ADDR)
     asm3 = P.MSN_ASM3_TEMPLATE.replace("{EXT_FRZ}", "1").replace("{EXT_TON}", "1")
     cave3, s3 = P.assemble_thumb(asm3, P.MSN_CAVE3_ADDR)
     msn_asm = (
@@ -180,7 +181,7 @@ def misc_tests():
     # HD
     mu = mk(f"{OUT}/HD-601-V.40-20200103_custom.bin")
     cave2, s2 = P.assemble_thumb(P.HD_ASM2, P.HD_CAVE2_ADDR)
-    hd_asm = f".equ HD_CAVE2_EXT_T05, 0x{s2['hd_ext_t05']:x}\n.equ HD_CAVE2_T05_DIGITS, 0x{s2['hd_t05_digits']+1:x}\n" + P.HD_ASM
+    hd_asm = f".equ HD_CAVE2_EXT_T05, 0x{s2['hd_ext_t05']:x}\n.equ HD_CAVE2_T05_DIGITS, 0x{s2['hd_t05_digits']+1:x}\n.equ HD_CAVE2_EE_SAVE_CFG, 0x{s2['hd_ee_save_cfg']+1:x}\n" + P.HD_ASM
     cave, s1 = P.assemble_thumb(hd_asm, P.HD_CAVE_ADDR)
     calls = []
     def mkhook(name):
@@ -188,7 +189,7 @@ def misc_tests():
             calls.append((name, uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1), uc.reg_read(UC_ARM_REG_R2)))
             uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
         return hk
-    for name, a in (("icon", 0x16854), ("bigpwr", 0x17a5c), ("t05", 0x17650), ("glyph", 0x16402)):
+    for name, a in (("icon", 0x16854), ("bigpwr", 0x17a5c), ("t05", 0x17650), ("glyph", 0x16402), ("eewr", 0x1496e)):
         mu.hook_add(UC_HOOK_CODE, mkhook(name), begin=a, end=a)
     # toggle: page 4
     mu.mem_write(0x1fffc077, bytes([4]))
@@ -226,7 +227,8 @@ def misc_tests():
 
     # MSN
     mu = mk(f"{OUT}/MSNIII400_v41_20200102Jinbei_custom.bin")
-    cave2, s2 = P.assemble_thumb(P.MSN_ASM2, P.MSN_CAVE2_ADDR)
+    cave4, s4 = P.assemble_thumb(P.MSN_ASM4, P.MSN_CAVE4_ADDR)
+    cave2, s2 = P.assemble_thumb(f".equ MSN_CAVE4_EE_SAVE_CFG, 0x{s4['msn_ee_save_cfg']+1:x}\n" + P.MSN_ASM2, P.MSN_CAVE2_ADDR)
     asm3 = P.MSN_ASM3_TEMPLATE.replace("{EXT_FRZ}", "1").replace("{EXT_TON}", "1")
     cave3, s3 = P.assemble_thumb(asm3, P.MSN_CAVE3_ADDR)
     msn_asm = (
@@ -235,12 +237,12 @@ def misc_tests():
     )
     cave, s1 = P.assemble_thumb(msn_asm, P.MSN_CAVE_ADDR)
     calls = []
-    for name, a in (("icon", 0x1640a), ("bigpwr", 0x175ac), ("t05", 0x17188), ("glyph", 0x15fc0)):
+    for name, a in (("icon", 0x1640a), ("bigpwr", 0x175ac), ("t05", 0x17188), ("glyph", 0x15fc0), ("eewr", 0x14940)):
         mu.hook_add(UC_HOOK_CODE, mkhook(name), begin=a, end=a)
     mu.mem_write(0x1fffc06a, bytes([2]))
     mu.mem_write(0x1fffc036, bytes([0]))
     mu.mem_write(0x1fffc040, bytes([90, 85, 20, 81, 7]))
-    call(mu, s3["msn_btn3_page2_hook"])
+    call(mu, s4["msn_btn3_page2_hook"])
     print("MSN toggle mode", mu.mem_read(0x1fffc06a, 1)[0], "arr", list(mu.mem_read(0x1fffc040, 5)), calls)
     calls.clear()
     mu.mem_write(0x1fffc079, bytes([0])); mu.mem_write(0x1fffc047, bytes([0]))

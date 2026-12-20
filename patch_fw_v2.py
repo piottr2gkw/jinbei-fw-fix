@@ -1270,6 +1270,8 @@ hd_btn4_page1_hook:
     movw  r0, #0x1194
     bl    .Lhd_set_mod_pwm
 1:
+    ldr   r12, =HD_CAVE2_EE_SAVE_CFG
+    blx   r12
     ldr   r12, =0x23945
     bx    r12
 
@@ -1395,6 +1397,10 @@ HD_ASM2 = r"""
 .equ HD_GROUP,         0x1fffc065
 .equ HD_DRAW_GLYPH,    0x16402 + 1
 .equ HD_DRAW_BIG_PWR,  0x17a5c + 1
+.equ HD_MOD_PWM_MODE,  0x1fffc05b
+.equ HD_EEPROM_READ,   0x148fc + 1
+.equ HD_EEPROM_WRITE,  0x1496e + 1
+.equ HD_LOAD_SETTINGS, 0x13d58 + 1
 .equ HD_CH_TBL,        0x0001fbb2
 .equ HD_ORIG_FRZ_TBL,  0x00024ad8
 .equ HD_ORIG_TON_TBL,  0x00024a36
@@ -1416,6 +1422,8 @@ HD_ASM2 = r"""
 .global hd_ext_freeze_load
 .global hd_ext_norm_ton_load
 .global hd_ext_norm_cnt_load
+.global hd_ee_load_hook
+.global hd_ee_save_cfg
 
 .thumb_func
 hd_draw_stop_mode_btn:
@@ -1531,6 +1539,7 @@ hd_btn4_check_extra:
     movw  r2, #0xffff
     ldr   r12, =HD_DRAW_BIG_PWR
     blx   r12
+    bl    .Lhd_ee_save_cfg
     movs  r0, #99
     pop   {pc}
 
@@ -1848,6 +1857,56 @@ hd_ext_norm_cnt_load:
     ldr   r1, =HD_ORIG_CNT_TBL
     ldrh.w r0, [r1, r0, lsl #1]
     bx    lr
+
+@ Called from 0x14040 (replacing bl 0x13d58). Loads original settings, then custom cfg from EEPROM 0x80..0x82.
+.thumb_func
+hd_ee_load_hook:
+    push  {r4, lr}
+    ldr   r12, =HD_LOAD_SETTINGS
+    blx   r12
+    movs  r0, #0x80
+    ldr   r12, =HD_EEPROM_READ
+    blx   r12
+    cmp   r0, #0x5a
+    bne   1f
+    movs  r0, #0x81
+    ldr   r12, =HD_EEPROM_READ
+    blx   r12
+    cmp   r0, #2
+    bls   2f
+    movs  r0, #0
+2:
+    ldr   r1, =HD_STOP_MODE
+    strb  r0, [r1]
+    movs  r0, #0x82
+    ldr   r12, =HD_EEPROM_READ
+    blx   r12
+    and   r0, r0, #1
+    ldr   r1, =HD_MOD_PWM_MODE
+    strb  r0, [r1]
+1:
+    pop   {r4, pc}
+
+@ Persists STOP_MODE and MOD_PWM_MODE to EEPROM 0x80..0x82 (magic 0x5A).
+.thumb_func
+hd_ee_save_cfg:
+.Lhd_ee_save_cfg:
+    push  {r4, lr}
+    movs  r0, #0x80
+    movs  r1, #0x5a
+    ldr   r12, =HD_EEPROM_WRITE
+    blx   r12
+    movs  r0, #0x81
+    ldr   r1, =HD_STOP_MODE
+    ldrb  r1, [r1]
+    ldr   r12, =HD_EEPROM_WRITE
+    blx   r12
+    movs  r0, #0x82
+    ldr   r1, =HD_MOD_PWM_MODE
+    ldrb  r1, [r1]
+    ldr   r12, =HD_EEPROM_WRITE
+    blx   r12
+    pop   {r4, pc}
 
 .align 2
 hd_ext_freeze:
@@ -2665,6 +2724,8 @@ msn_btn4_page2_hook:
 2:
     bl    .Lmsn_calc_mod_pwm
 9:
+    ldr   r12, =MSN_CAVE4_EE_SAVE_CFG
+    blx   r12
     pop   {pc}
 
 @ Called from 0x235fa when Button 3 pressed on Menu Page 3 (CH SCAN).
@@ -2890,7 +2951,6 @@ MSN_ASM3_TEMPLATE = r"""
 .text
 .global msn_ext_t05
 .global msn_draw_stop_mode_btn
-.global msn_btn3_page2_hook
 .global msn_clamp_pwr_r0
 .global msn_clamp_pwr_knob
 .global msn_prop_idx_hook
@@ -2912,52 +2972,6 @@ msn_draw_stop_mode_btn:
     str   r12, [sp]
     ldr   r12, =MSN_DRAW_BTN_ICON
     bx    r12
-
-@ Called from 0x2363c when Button 3 pressed on Menu Page 2.
-.thumb_func
-msn_btn3_page2_hook:
-    push  {lr}
-    sub   sp, #8
-    ldr   r1, =MSN_STOP_MODE
-    ldrb  r0, [r1]
-    adds  r0, r0, #1
-    cmp   r0, #3
-    blo   1f
-    movs  r0, #0
-1:
-    strb  r0, [r1]
-    cmp   r0, #0
-    bne   2f
-    ldr   r2, =MSN_PWR_IDX
-    movs  r1, #5
-7:
-    ldrsb r3, [r2]
-    cmp   r3, #80
-    ble   8f
-    movs  r3, #80
-    strb  r3, [r2]
-8:
-    adds  r2, r2, #1
-    subs  r1, r1, #1
-    bne   7b
-2:
-    adds  r0, r0, #0x82
-    str   r0, [sp]
-    movs  r0, #0xa1
-    movs  r1, #0xc8
-    movs  r2, #0
-    movw  r3, #0xffff
-    ldr   r12, =MSN_DRAW_BTN_ICON
-    blx   r12
-    add   sp, #8
-    ldr   r0, =MSN_GROUP
-    ldrb  r0, [r0]
-    ldr   r1, =MSN_PWR_IDX
-    ldrb  r1, [r1, r0]
-    movw  r2, #0xffff
-    ldr   r12, =MSN_DRAW_BIG_PWR
-    blx   r12
-    pop   {pc}
 
 @ Replaces cmp r0, #0x50; ble +2; movs r0, #0x50 at 0x1a1a6 & 0x2409e.
 .thumb_func
@@ -3114,6 +3128,130 @@ msn_ext_t05:
 
 
 # ---------------------------------------------------------------------------
+
+
+MSN_CAVE4_ADDR = 0x1B0C4
+MSN_CAVE4_MAX = 0x1B4CC - MSN_CAVE4_ADDR
+
+MSN_ASM4 = r"""
+.syntax unified
+.thumb
+
+.equ MSN_DRAW_BTN_ICON, 0x1640a + 1
+.equ MSN_DRAW_BIG_PWR,  0x175ac + 1
+.equ MSN_PWR_IDX,       0x1fffc040
+.equ MSN_GROUP,         0x1fffc036
+.equ MSN_STOP_MODE,     0x1fffc06a
+.equ MSN_MOD_PWM_MODE,  0x1fffc069
+.equ MSN_EEPROM_READ,   0x148ce + 1
+.equ MSN_EEPROM_WRITE,  0x14940 + 1
+.equ MSN_LOAD_SETTINGS, 0x1192a + 1
+
+.text
+.global msn_ee_load_hook
+.global msn_ee_save_cfg
+.global msn_btn3_page2_hook
+
+@ Called from 0x11b0a (replacing bl 0x1192a). Loads original settings, then custom cfg from EEPROM 0x80..0x82.
+.thumb_func
+msn_ee_load_hook:
+    push  {r4, lr}
+    ldr   r12, =MSN_LOAD_SETTINGS
+    blx   r12
+    movs  r0, #0x80
+    ldr   r12, =MSN_EEPROM_READ
+    blx   r12
+    cmp   r0, #0x5a
+    bne   1f
+    movs  r0, #0x81
+    ldr   r12, =MSN_EEPROM_READ
+    blx   r12
+    cmp   r0, #2
+    bls   2f
+    movs  r0, #0
+2:
+    ldr   r1, =MSN_STOP_MODE
+    strb  r0, [r1]
+    movs  r0, #0x82
+    ldr   r12, =MSN_EEPROM_READ
+    blx   r12
+    and   r0, r0, #1
+    ldr   r1, =MSN_MOD_PWM_MODE
+    strb  r0, [r1]
+1:
+    pop   {r4, pc}
+
+@ Persists STOP_MODE and MOD_PWM_MODE to EEPROM 0x80..0x82 (magic 0x5A).
+.thumb_func
+msn_ee_save_cfg:
+.Lmsn_ee_save_cfg:
+    push  {r4, lr}
+    movs  r0, #0x80
+    movs  r1, #0x5a
+    ldr   r12, =MSN_EEPROM_WRITE
+    blx   r12
+    movs  r0, #0x81
+    ldr   r1, =MSN_STOP_MODE
+    ldrb  r1, [r1]
+    ldr   r12, =MSN_EEPROM_WRITE
+    blx   r12
+    movs  r0, #0x82
+    ldr   r1, =MSN_MOD_PWM_MODE
+    ldrb  r1, [r1]
+    ldr   r12, =MSN_EEPROM_WRITE
+    blx   r12
+    pop   {r4, pc}
+
+@ Called from 0x2363c when Button 3 pressed on Menu Page 2.
+.thumb_func
+msn_btn3_page2_hook:
+    push  {lr}
+    sub   sp, #8
+    ldr   r1, =MSN_STOP_MODE
+    ldrb  r0, [r1]
+    adds  r0, r0, #1
+    cmp   r0, #3
+    blo   1f
+    movs  r0, #0
+1:
+    strb  r0, [r1]
+    cmp   r0, #0
+    bne   2f
+    ldr   r2, =MSN_PWR_IDX
+    movs  r1, #5
+7:
+    ldrsb r3, [r2]
+    cmp   r3, #80
+    ble   8f
+    movs  r3, #80
+    strb  r3, [r2]
+8:
+    adds  r2, r2, #1
+    subs  r1, r1, #1
+    bne   7b
+2:
+    adds  r0, r0, #0x82
+    str   r0, [sp]
+    movs  r0, #0xa1
+    movs  r1, #0xc8
+    movs  r2, #0
+    movw  r3, #0xffff
+    ldr   r12, =MSN_DRAW_BTN_ICON
+    blx   r12
+    add   sp, #8
+    ldr   r0, =MSN_GROUP
+    ldrb  r0, [r0]
+    ldr   r1, =MSN_PWR_IDX
+    ldrb  r1, [r1, r0]
+    movw  r2, #0xffff
+    ldr   r12, =MSN_DRAW_BIG_PWR
+    blx   r12
+    bl    .Lmsn_ee_save_cfg
+    pop   {pc}
+
+.ltorg
+"""
+
 # 5. Build, verify, and emit patched binaries
 # ---------------------------------------------------------------------------
 
@@ -3150,6 +3288,7 @@ def build_hd601(glyph_blob: bytes, jinbei_icon: bytes, pwm0_icon: bytes, pwmorg_
     hd_asm_with_syms2 = (
         f".equ HD_CAVE2_EXT_T05, 0x{syms2['hd_ext_t05']:x}\n"
         f".equ HD_CAVE2_T05_DIGITS, 0x{syms2['hd_t05_digits'] + 1:x}\n"
+        f".equ HD_CAVE2_EE_SAVE_CFG, 0x{syms2['hd_ee_save_cfg'] + 1:x}\n"
         + HD_ASM
     )
     cave_code, syms = assemble_thumb(hd_asm_with_syms2, HD_CAVE_ADDR)
@@ -3223,6 +3362,7 @@ def build_hd601(glyph_blob: bytes, jinbei_icon: bytes, pwm0_icon: bytes, pwmorg_
 
     apply_patch(buf, 0x1C96A, b"\x45\x48\x00\x79\x0a\x28\x10\xdb", encode_bl(0x1C96A, syms2["hd_rf_pwr_decode"]) + encode_b_w(0x1C96E, 0x1C994), "HD-601 RF pwr decode")
     apply_patch(buf, 0x137D0, b"\x6e\x4a\x32\xf8\x10\x10", encode_bl(0x137D0, syms2["hd_prop_idx_hook"]) + b"\x00\xbf", "HD-601 PROP idx hook3")
+    apply_patch(buf, 0x14040, b"\xff\xf7\x8a\xfe", encode_bl(0x14040, syms2["hd_ee_load_hook"]), "HD-601 EEPROM load hook")
     apply_patch(buf, 0x136C2, orig[0x36C2:0x36D0], encode_bl(0x136C2, syms2["hd_clamp_pwr_local"]) + b"\x00\xbf" * 5, "HD-601 local pwr clamp")
     apply_patch(buf, 0x17BB6, orig[0x7BB6:0x7BC6], encode_bl(0x17BB6, syms2["hd_draw_big_pwr_hook"]) + encode_b_w(0x17BBA, 0x17C06) + b"\x00\xbf" * 4, "HD-601 big pwr 10 draw")
     apply_patch(buf, 0x1865A, b"\xbb\x4a\x32\xf8\x10\x10", encode_bl(0x1865A, syms2["hd_prop_idx_hook"]) + b"\x00\xbf", "HD-601 PROP idx hook1")
@@ -3245,7 +3385,12 @@ def build_hd601(glyph_blob: bytes, jinbei_icon: bytes, pwm0_icon: bytes, pwmorg_
 
 
 def build_msn(glyph_blob: bytes, jinbei_icon: bytes, pwm0_icon: bytes, pwmorg_icon: bytes, extra_icons: bytes):
-    cave2_code, syms2 = assemble_thumb(MSN_ASM2, MSN_CAVE2_ADDR)
+    cave4_code, syms4 = assemble_thumb(MSN_ASM4, MSN_CAVE4_ADDR)
+    assert len(cave4_code) <= MSN_CAVE4_MAX, f"MSN cave4 overflow: {len(cave4_code)} > {MSN_CAVE4_MAX}"
+    print(f"MSN III cave4 size: {len(cave4_code)} / {MSN_CAVE4_MAX} bytes")
+
+    msn_asm2_with_syms = f".equ MSN_CAVE4_EE_SAVE_CFG, 0x{syms4['msn_ee_save_cfg'] + 1:x}\n" + MSN_ASM2
+    cave2_code, syms2 = assemble_thumb(msn_asm2_with_syms, MSN_CAVE2_ADDR)
     cave2_payload = cave2_code + pwm0_icon + pwmorg_icon
     assert len(cave2_payload) <= MSN_CAVE2_MAX, f"MSN cave2 overflow: {len(cave2_payload)} > {MSN_CAVE2_MAX}"
     print(f"MSN III cave2 size: {len(cave2_payload)} / {MSN_CAVE2_MAX} bytes")
@@ -3352,10 +3497,13 @@ def build_msn(glyph_blob: bytes, jinbei_icon: bytes, pwm0_icon: bytes, pwmorg_ic
         apply_patch(buf, 0x1A8C4, b"\xf8\xb5\x06\x46", b"\x70\x47\x00\xbf", f"{name} disable mode4 proto")
         buf[MSN_ICON_CAVE_ADDR - 0x10000 : MSN_ICON_CAVE_ADDR - 0x10000 + len(extra_icons)] = extra_icons
         buf[MSN_CAVE3_ADDR - 0x10000 : MSN_CAVE3_ADDR - 0x10000 + len(cave3_code)] = cave3_code
+        apply_patch(buf, 0x1B0C0, b"\x2d\xe9\xf8\x4f", b"\x70\x47\x00\xbf", f"{name} disable mode5 proto")
+        buf[MSN_CAVE4_ADDR - 0x10000 : MSN_CAVE4_ADDR - 0x10000 + len(cave4_code)] = cave4_code
+        apply_patch(buf, 0x11B0A, b"\xff\xf7\x0e\xff", encode_bl(0x11B0A, syms4["msn_ee_load_hook"]), f"{name} EEPROM load hook")
 
         apply_patch(buf, 0x16FEE, b"\xff\xf7\x0c\xfa", encode_bl(0x16FEE, syms3["msn_draw_stop_mode_btn"]), f"{name} Page 2 stop btn")
         apply_patch(buf, 0x17038, b"\xff\xf7\xe7\xf9", encode_bl(0x17038, syms2["msn_draw_chscan_btn"]), f"{name} Page 3 chscan btn")
-        apply_patch(buf, 0x2363C, b"\xc2\x48\x00\x78\x01\x28\x0f\xd1", encode_bl(0x2363C, syms3["msn_btn3_page2_hook"]) + encode_b_w(0x23640, 0x23664), f"{name} Page 2 btn3")
+        apply_patch(buf, 0x2363C, b"\xc2\x48\x00\x78\x01\x28\x0f\xd1", encode_bl(0x2363C, syms4["msn_btn3_page2_hook"]) + encode_b_w(0x23640, 0x23664), f"{name} Page 2 btn3")
         apply_patch(buf, 0x235FA, b"\xcf\x48\x00\x78\x01\x28\x1b\xd1", encode_bl(0x235FA, syms2["msn_ch_scan"]) + encode_b_w(0x235FE, 0x23664), f"{name} Page 3 btn3")
 
         apply_patch(buf, 0x1A184, b"\x47\x48\x00\x79\x0a\x28\x10\xdb", encode_bl(0x1A184, syms2["msn_rf_pwr_decode"]) + encode_b_w(0x1A188, 0x1A1AE), f"{name} RF pwr decode")
@@ -3403,11 +3551,11 @@ def main():
     msn_out, msn_syms = build_msn(glyph_blob, jinbei_icon, pwm0_icon, pwmorg_icon, extra_icons)
 
     print("\n=== Verify HD-601 hook sites ===")
-    for s, e in [(0x12B70, 0x12B74), (0x12F6C, 0x12F72), (0x136C2, 0x136D0), (0x1691C, 0x16928), (0x1713C, 0x17142), (0x17362, 0x17368), (0x1747E, 0x17484), (0x17BB6, 0x17BC0), (0x1C96A, 0x1C972), (0x137D0, 0x137D6), (0x1C582, 0x1C586), (0x176D8, 0x176E4), (0x17A56, 0x17A5A), (0x23208, 0x2320C), (0x2365C, 0x23666)]:
+    for s, e in [(0x12B70, 0x12B74), (0x14040, 0x14044), (0x12F6C, 0x12F72), (0x136C2, 0x136D0), (0x1691C, 0x16928), (0x1713C, 0x17142), (0x17362, 0x17368), (0x1747E, 0x17484), (0x17BB6, 0x17BC0), (0x1C96A, 0x1C972), (0x137D0, 0x137D6), (0x1C582, 0x1C586), (0x176D8, 0x176E4), (0x17A56, 0x17A5A), (0x23208, 0x2320C), (0x2365C, 0x23666)]:
         print(disasm_range(hd_out, s, e).strip())
 
     print("\n=== Verify MSNIII400 hook sites ===")
-    for s, e in [(0x12EE6, 0x12EEA), (0x13402, 0x13408), (0x13AC8, 0x13ACE), (0x16FEE, 0x16FF4), (0x17038, 0x1703E), (0x17620, 0x1762C), (0x1A184, 0x1A18C), (0x19D5A, 0x19D5E), (0x17210, 0x1721C), (0x175A6, 0x175AA), (0x1A8C4, 0x1A8CA), (0x235FA, 0x23604), (0x2363C, 0x23646), (0x24078, 0x2407E)]:
+    for s, e in [(0x11B0A, 0x11B0E), (0x12EE6, 0x12EEA), (0x13402, 0x13408), (0x13AC8, 0x13ACE), (0x16FEE, 0x16FF4), (0x17038, 0x1703E), (0x17620, 0x1762C), (0x1A184, 0x1A18C), (0x19D5A, 0x19D5E), (0x17210, 0x1721C), (0x175A6, 0x175AA), (0x1A8C4, 0x1A8CA), (0x235FA, 0x23604), (0x2363C, 0x23646), (0x24078, 0x2407E)]:
         print(disasm_range(msn_out, s, e).strip())
 
 
