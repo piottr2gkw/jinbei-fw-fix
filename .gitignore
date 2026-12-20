@@ -1,0 +1,15 @@
+# Local virtual environments & Python caches
+.venv_emu/
+__pycache__/
+*.py[cod]
+
+# Generated disassembly dumps (large, derived from original vendor firmware)
+disasm/
+
+# Temporary working files & backups
+tmp_edit/
+*.bak*
+.DS_Store
+
+# Original vendor binaries must not be committed
+orig/
